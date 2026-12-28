@@ -32,6 +32,7 @@ func TestLookup(t *testing.T) {
 		{typ: "hopscotch"},
 		{typ: "martllm"},
 		{typ: "trustedrouter"},
+		{typ: "greenpt"},
 		{typ: "groq"},
 		{typ: "nvidia"},
 		{typ: "mistral"},
