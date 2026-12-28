@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 
 - `routes[].max_queued` limits how many calls can wait on a route per replica. When the queue is full, calls that would wait get 429 `upstream_busy` immediately. Zero, the default, is no limit, and calls that wait during a config reload stay counted (#309).
@@ -11,6 +13,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Hopscotch as the `hopscotch` provider type. With no `base_url` it uses `https://api.hopscotchlabs.ai/v1`, and `api_key` is sent as a bearer token. Model names are pinned `provider/model`, such as `z-ai/glm-5.3`. It serves `/v1/embeddings` too, with models such as `cohere/embed-english-v3.0`.
 - TrustedRouter as the `trustedrouter` provider type. With no `base_url` it uses `https://api.trustedrouter.com/v1`, and `api_key` is sent as a bearer token. Model names are `provider/model`, such as `z-ai/glm-5.3`, and https://api.trustedrouter.com/v1/models lists them all without a key.
 - GreenPT as the `greenpt` provider type. It defaults to the EU endpoint `https://api.greenpt.ai/v1`. The built-in price table estimates USD costs for `deepseek-v4.1-flash-1214` and `glm-5.4` from EUR API credit prices.
+
+### Changed
+
+- Release binaries and the container image are built with Go 1.27.5.
 
 ## [0.5.0] - 2026-12-10
 
@@ -363,7 +369,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A built-in price table for OpenAI models, so `X-Usage-Cost-USD` and the usage records carry real cost. Unpriced models are served at zero cost and logged as `unpriced`.
 - Usage headers on error responses too, at zero.
 
-[Unreleased]: https://github.com/raven-clown/transponder/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/raven-clown/transponder/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/raven-clown/transponder/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/raven-clown/transponder/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/raven-clown/transponder/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/raven-clown/transponder/compare/v0.3.4...v0.4.0

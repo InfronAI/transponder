@@ -470,7 +470,7 @@ Settled on 2026-11-04, after the spec review:
 Settled on 2026-12-06, when planning the releases after v0.3.4:
 
 - Self-hosted GPU pools come before the after-v1 list, as v0.4.0. They were planned in steps as v0.3.5 to v0.3.7 and shipped together in v0.4.0: tiers of targets with a least-busy choice by weight inside a tier, active health checks, a concurrency cap per target with a short wait queue, the cap shared across replicas, and defaults and bounds for request parameters per route. Ordered fallback stays the default; a route without tiers behaves as before. The plan is [plans/2026-12-06-v0.4.0-self-hosted-pools.md](plans/2026-12-06-v0.4.0-self-hosted-pools.md).
-- The after-v1 list then ships one item per minor release, in the order above, starting at v0.5.0.
+- The after-v1 list then ships one item per minor release, in the order above.
 
 ## 15. Release plan
 
@@ -492,14 +492,13 @@ Done:
 | v0.4.0 | Self-hosted GPU pools: tiers and weights on route targets with a least-busy choice inside a tier, active health checks per provider, a concurrency cap per target with a wait queue per route, the cap shared across replicas, defaults and bounds for request parameters per route, headers and an attempt timeout per provider, a pool in the demo and a self-hosting guide; `transponder keys create`, 503 when a key cannot be looked up, no write that leaves no admin, and free calls passing a USD budget; a route after a pattern that already matches its model, and `auth.oidc` claims without an issuer, refused at load |
 | v0.4.1 | Fixes from outside contributors: no last four of a short provider key, `encoding_format: "base64"` on translated embeddings, `/v1/models` agreeing with the first matching route, queue waits counted when no slot comes, `top_p` bounds next to extended thinking, the right field named for a future `from` in usage; a warning for a `queue_timeout` that can never apply |
 | v0.5.0 | Health check `down_after` and `up_after`, embeddings `dimensions` for Gemini, `GET /v1/models/{model}`, `transponder keys list`, `disable`, `enable` and key expiry flags, the Fireworks provider, a local `count_tokens` estimate for routes with no Anthropic target, the attempt timeout on non-streamed response headers, a queue wait `outcome` label; 429 when the only targets that could answer are rate limiting, full targets checked only before a wait, no header cut when no other target could take the call |
+| v0.6.0 | `max_queued`, a limit per route and replica on the calls waiting for a slot; the Hopscotch, MartLLM, TrustedRouter and GreenPT providers |
 
-Next:
+Next, one item per minor release in this order:
 
-| Version | What it ships |
-|---|---|
-| v0.5.0 | The OpenAI Responses API translated to every dialect |
-| v0.6.0 | Organisations |
-| v0.7.0 | Bedrock and Vertex adapters |
-| v0.8.0 | Exact-match caching and Postgres `LISTEN/NOTIFY` reload |
+1. The OpenAI Responses API translated to every dialect
+2. Organisations
+3. Bedrock and Vertex adapters
+4. Exact-match caching and Postgres `LISTEN/NOTIFY` reload
 
 v0.4.0 followed [plans/2026-12-06-v0.4.0-self-hosted-pools.md](plans/2026-12-06-v0.4.0-self-hosted-pools.md). Each release from v0.5.0 on gets its own plan when its turn comes.
