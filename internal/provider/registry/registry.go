@@ -28,6 +28,7 @@ import (
 	"github.com/raven-clown/transponder/internal/provider/openrouter"
 	"github.com/raven-clown/transponder/internal/provider/siliconflow"
 	"github.com/raven-clown/transponder/internal/provider/together"
+	"github.com/raven-clown/transponder/internal/provider/trustedrouter"
 	"github.com/raven-clown/transponder/internal/provider/vercel"
 	"github.com/raven-clown/transponder/internal/provider/vllm"
 	"github.com/raven-clown/transponder/internal/provider/xai"
@@ -113,6 +114,9 @@ var specs = []Spec{
 	}},
 	{Type: "martllm", New: func(s Settings) provider.Provider {
 		return martllm.New(s.Name, s.BaseURL, s.APIKey, s.Client)
+	}},
+	{Type: "trustedrouter", New: func(s Settings) provider.Provider {
+		return trustedrouter.New(s.Name, s.BaseURL, s.APIKey, s.Client)
 	}},
 	{Type: "cerebras", New: func(s Settings) provider.Provider {
 		return cerebras.New(s.Name, s.BaseURL, s.APIKey, s.Client)
