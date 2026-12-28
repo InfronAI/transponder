@@ -335,6 +335,68 @@ func TestKeepHealth(t *testing.T) {
 	}
 }
 
+// Calls that wait while the config reloads still count against max_queued afterwards.
+func TestQueueCountSurvivesReload(t *testing.T) {
+	routes := func(limit int) []Route {
+		return []Route{{Match: "other", Targets: []Target{{Provider: echo.New("a")}}},
+			{Match: "m", MaxQueued: limit, Targets: []Target{{Provider: echo.New("a")}}}}
+	}
+	for _, before := range []int{0, 1} {
+		t.Run("max_queued "+strconv.Itoa(before)+" before", func(t *testing.T) {
+			old := New(routes(before))
+			waiting, _ := old.Plan("m")
+			if !waiting.TryQueue() {
+				t.Fatal("an empty queue refused a call")
+			}
+			// The route moves to another position, so the count goes by its match.
+			next := New(routes(1)[1:])
+			next.KeepHealth(old)
+			p, _ := next.Plan("m")
+			if p.TryQueue() {
+				t.Fatal("the call waiting since before the reload was not counted")
+			}
+			waiting.Unqueue()
+			if !p.TryQueue() {
+				t.Fatal("the place was not given back on the new router")
+			}
+		})
+	}
+	t.Run("route removed and added back", func(t *testing.T) {
+		old := New(routes(1))
+		waiting, _ := old.Plan("m")
+		waiting.TryQueue()
+		without := New(routes(1)[:1])
+		without.KeepHealth(old)
+		back := New(routes(1))
+		back.KeepHealth(without)
+		if p, _ := back.Plan("m"); p.TryQueue() {
+			t.Fatal("the call waiting since before the removal was not counted")
+		}
+	})
+}
+
+// A call planned before a reload queues under the limit in force when it queues.
+func TestQueueLimitChangesOnReload(t *testing.T) {
+	for _, tt := range []struct {
+		before, after int
+		want          bool
+	}{{0, 1, false}, {1, 0, true}, {1, 5, true}, {5, 1, false}} {
+		t.Run(strconv.Itoa(tt.before)+" to "+strconv.Itoa(tt.after), func(t *testing.T) {
+			routes := func(limit int) []Route {
+				return []Route{{Match: "m", MaxQueued: limit, Targets: []Target{{Provider: echo.New("a")}}}}
+			}
+			old := New(routes(tt.before))
+			waiting, _ := old.Plan("m")
+			waiting.TryQueue()
+			planned, _ := old.Plan("m")
+			New(routes(tt.after)).KeepHealth(old)
+			if got := planned.TryQueue(); got != tt.want {
+				t.Fatalf("queued = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // Only a wildcard route with a target that sets no model sends the caller's own name upstream.
 func TestModelFromCaller(t *testing.T) {
 	a := echo.New("a")

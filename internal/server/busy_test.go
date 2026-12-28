@@ -6,8 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -125,6 +127,168 @@ func TestBusyAnswer(t *testing.T) {
 			}
 			wantMetrics(t, e.scrape(t), `transponder_limited_total{reason="upstream_busy"} 1`)
 		})
+	}
+}
+
+func TestQueueMaxQueued(t *testing.T) {
+	routes := route("m", oneSlot(echoTarget()))
+	routes[0].QueueTimeout = time.Minute
+	routes[0].MaxQueued = 1
+	r := router.New(routes)
+	e := setupMetered(t, nil, withRouter(r))
+
+	// Fill the queue again after the first waiter has been served.
+	for round := 1; round <= 2; round++ {
+		release := sync.OnceFunc(hold(t, r))
+		defer release()
+		done := make(chan int, 1)
+		go func() { done <- e.chat(t, ping).Code }()
+		waitQueued(t, e)
+
+		overflow := make(chan *httptest.ResponseRecorder, 1)
+		go func() { overflow <- e.chat(t, ping) }()
+		select {
+		case rec := <-overflow:
+			if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "1" {
+				t.Errorf("status %d, headers %v: %s", rec.Code, rec.Header(), rec.Body)
+			}
+			if code := errorCode(t, result{status: rec.Code, body: rec.Body.Bytes()}); code != "upstream_busy" {
+				t.Errorf("error code %q", code)
+			}
+		case <-time.After(5 * time.Second):
+			release()
+			t.Fatal("overflow request waited for a slot")
+		}
+		wantMetrics(t, e.scrape(t),
+			`transponder_queued_requests{route="m"} 1`,
+			`transponder_limited_total{reason="upstream_busy"} `+strconv.Itoa(round),
+		)
+		release()
+		if code := <-done; code != http.StatusOK {
+			t.Fatalf("queued request returned %d", code)
+		}
+		wantMetrics(t, e.scrape(t), `transponder_queued_requests{route="m"} 0`)
+	}
+}
+
+// A queued call whose attempt fails still falls back to a target that is free, even when other
+// calls have filled the route's queue in the meantime.
+func TestMaxQueuedKeepsFallback(t *testing.T) {
+	opened, finish := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	a := countedUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(opened)
+			<-finish
+		}
+		status(http.StatusServiceUnavailable, "down")(w, r)
+	})
+	b := countedUpstream(t, status(200, okChat))
+	routes := route("m", oneSlot(oaTarget("a", "", a)), oaTarget("b", "", b))
+	routes[0].QueueTimeout = time.Minute
+	routes[0].MaxQueued = 1
+	r := router.New(routes)
+	r.SetCooldown(1, time.Minute, time.Now)
+	p, err := r.Plan("m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := p.Targets[0]
+	r.Report(p.Targets[1], false)
+	release := hold(t, r)
+	e := setupMetered(t, nil, withRouter(r))
+
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- e.chat(t, ping) }()
+	waitQueued(t, e)
+	release()
+	<-opened
+
+	// Another route's call is next for a's slot, so the second call stays queued.
+	other := make(chan func(), 1)
+	go func() {
+		_, free, _ := r.Wait(context.Background(), []router.Resolved{full}, time.Minute)
+		other <- free
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.ContainsFunc(r.Upstreams(), func(u router.Upstream) bool { return u.Queued > 0 }) {
+		if time.Now().After(deadline) {
+			t.Fatal("the other route's call never queued")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	second := make(chan int, 1)
+	go func() { second <- e.chat(t, ping).Code }()
+	waitQueued(t, e)
+	close(finish)
+
+	rec := <-first
+	if rec.Code != http.StatusOK || rec.Header().Get("X-Transponder-Provider") != "b" {
+		t.Errorf("status %d from %q: %s", rec.Code, rec.Header().Get("X-Transponder-Provider"), rec.Body)
+	}
+	if free := <-other; free != nil {
+		free()
+	}
+	if code := <-second; code != http.StatusOK {
+		t.Errorf("second call: status %d", code)
+	}
+}
+
+// askSlots answers each ask for a slot with the next of its functions.
+type askSlots struct {
+	n    atomic.Int32
+	asks []func() bool
+}
+
+func (s *askSlots) Acquire(context.Context, string, int64) (bool, func(), error) {
+	return s.asks[s.n.Add(1)-1](), func() {}, nil
+}
+
+// Without queue_timeout no call waits, so max_queued refuses none.
+func TestMaxQueuedWithoutQueueTimeout(t *testing.T) {
+	asking, goOn := make(chan struct{}), make(chan struct{})
+	busy := func() bool { return false }
+	routes := route("m", oneSlot(echoTarget()))
+	routes[0].MaxQueued = 1
+	r := router.New(routes)
+	r.SetSlotStore(&askSlots{asks: []func() bool{
+		busy,
+		func() bool { close(asking); <-goOn; return true },
+		busy,
+		func() bool { return true },
+	}})
+	e := setupMetered(t, nil, withRouter(r))
+	first := make(chan int, 1)
+	go func() { first <- e.chat(t, ping).Code }()
+	<-asking
+	second := e.chat(t, ping).Code
+	close(goOn)
+	if code := <-first; code != http.StatusOK || second != http.StatusOK {
+		t.Fatalf("first %d, second %d", code, second)
+	}
+}
+
+func TestQueuePlaceGivenBackOnPanic(t *testing.T) {
+	routes := route("m", oneSlot(echoTarget()))
+	routes[0].QueueTimeout = time.Minute
+	routes[0].MaxQueued = 1
+	r := router.New(routes)
+	r.SetSlotStore(&askSlots{asks: []func() bool{
+		func() bool { return false },
+		func() bool { panic(http.ErrAbortHandler) },
+	}})
+	e := setupMetered(t, nil, withRouter(r))
+	func() {
+		defer func() { _ = recover() }()
+		e.chat(t, ping)
+	}()
+	wantMetrics(t, e.scrape(t), `transponder_queued_requests{route="m"} 0`)
+	p, err := r.Plan("m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.TryQueue() {
+		t.Fatal("the place of the call that panicked was not given back")
 	}
 }
 
