@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- Infron as the `infron` provider type. Set `api_key` and use the full model ID, such as `openai/gpt-5-mini`.
+- Infron as the `infron` provider type. With no `base_url` it uses `https://llm.onerouter.pro/v1`, and `api_key` is sent as a bearer token. Model names are `provider/model`, such as `openai/gpt-4o-mini`. No prices are included, so calls are logged as unpriced.
 
 ## [0.6.0] - 2026-12-28
 
